@@ -31,14 +31,22 @@ async function init() {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const serverMembers = await response.json();
 
-        const currentCheckedMap = readLocalCheckedMap();
+        const localMap = readLocalCheckedMap();
 
         // 서버 명단을 기준으로 상태를 재구성합니다.
         // 파일에서 사라진 사람은 자연스럽게 삭제되고, 남은 사람의 체크 상태는 유지됩니다.
         const newMembers = serverMembers.map(m => ({
             name: m.name,
-            checked: currentCheckedMap.has(m.name) ? currentCheckedMap.get(m.name) : true
+            checked: localMap.has(m.name) ? localMap.get(m.name).checked : true
         }));
+
+        // 직접 추가(custom)한 인원은 서버 명단에 없어도 유지합니다.
+        const serverNames = new Set(serverMembers.map(m => m.name));
+        for (const [name, { checked, custom }] of localMap) {
+            if (custom && !serverNames.has(name)) {
+                newMembers.push({ name, checked, custom: true });
+            }
+        }
 
         rebuild(newMembers);
 
@@ -96,7 +104,7 @@ function readLocalCheckedMap() {
         if (Array.isArray(parsed)) {
             for (const m of parsed) {
                 if (m && typeof m.name === 'string') {
-                    map.set(m.name, !!m.checked);
+                    map.set(m.name, { checked: !!m.checked, custom: !!m.custom });
                 }
             }
         }
@@ -138,7 +146,7 @@ function handleAdd() {
         return;
     }
 
-    state.members.push({ name, checked: true });
+    state.members.push({ name, checked: true, custom: true });
 
     const el = Render.createMemberElement(name, true, handleDelete, handleToggle, isEligible(name));
     elementsByName.set(name, el);
@@ -360,7 +368,7 @@ function handleApplyRoster() {
     // 신규 인원 추가 (state + DOM)
     const listElement = document.getElementById('memberList');
     for (const name of toAdd) {
-        state.members.push({ name, checked: true });
+        state.members.push({ name, checked: true, custom: true });
         const el = Render.createMemberElement(name, true, handleDelete, handleToggle, isEligible(name));
         elementsByName.set(name, el);
         listElement.appendChild(el);
